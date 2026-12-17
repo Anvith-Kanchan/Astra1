@@ -312,5 +312,9 @@ def review(db, body):
     if changed:
         c["decision_note"] = note
         transition(db, c, target, at)
-    save(db, c, "Claims team", at, note, changed)
+    share = body.get("share") is True
+    if share and not changed:
+        db.execute("INSERT INTO outbox VALUES (?,?)", (c["claim_id"], json.dumps(
+            dict(template="UPDATE", at=at, to="Customer", message=note))))
+    save(db, c, "Claims team", at, note, changed or share)
     return {"status": target}

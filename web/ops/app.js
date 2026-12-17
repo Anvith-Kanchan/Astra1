@@ -77,7 +77,7 @@ function detail() {
   <section class="panel"><h3>Estimate</h3>${breakdown(c)}</section>
   </div><div>
   <section class="panel"><h3>Review claim</h3>
-    <form><label>Action<select id="action"><option value="">Add internal note</option>${choices(c.options)}</select></label>
+    <form><label>Action<select id="action"><option value="">Add internal note</option><option value="MESSAGE">Send customer update</option>${choices(c.options)}</select></label>
     <label id="noteLabel" for="note">Internal note</label><textarea id="note" maxlength="1500" required placeholder="Record what you checked"></textarea>
     <button class="wide">Save note</button></form></section>
   <div id="assistant"></div>
@@ -86,18 +86,20 @@ function detail() {
     ${esc(Object.entries(m).slice(3).map(([k,v])=>label(k)+' '+v).join(' · '))}</p>`).join('')||'<p>No messages queued.</p>'}</section>
   </div></div>`
   $('#back').onclick=()=>{selected=null;busy(null,load)}
+  if(reviews.includes(c.status)) assistant(c)
   $('#action').onchange=e=>{
     const change=e.target.value
     $('#noteLabel').textContent=change?'Message visible to customer':'Internal note'
-    $('form button').textContent=change?'Confirm & update claim':'Save note'
+    $('form button').textContent=change==='MESSAGE'?'Review & send':change?'Confirm & update claim':'Save note'
     $('#note').placeholder=change?'Explain the decision to the customer':'Record what you checked'
   }
   $('form').onsubmit=e=>{
     e.preventDefault()
     const target=$('#action').value
-    if(target&&!confirm(`Change ${selected} to “${label(target)}” and share this message with the customer?`)) return
+    if(target==='MESSAGE'&&!confirm('Share this update on the customer timeline?')) return
+    if(target&&target!=='MESSAGE'&&!confirm(`Change ${selected} to “${label(target)}” and share this message with the customer?`)) return
     busy(e.submitter,async()=>{
-      await api('review',{claim_id:selected,version:c.version,status:target,note:$('#note').value})
+      await api('review',{claim_id:selected,version:c.version,status:target==='MESSAGE'?'':target,share:target==='MESSAGE',note:$('#note').value})
       await load()
       toast(target?'Claim updated':'Internal note saved')
     })
@@ -115,3 +117,36 @@ setInterval(async()=>{
     if(!selected && !document.activeElement.closest('.queue')) {state=fresh;render()}
   } catch { /* manual refresh reports errors */ }
 },5000)
+
+function assistant(c) {
+  const box=$('#assistant')
+  box.innerHTML=`<section class="panel"><span class="eyebrow">Review copilot</span>
+    <h3>Check the evidence</h3><p>Get a recommendation and a draft. Only you can send an update or change the claim.</p>
+    <button class="soft" id="investigate">Review ${esc(c.claim_id)}</button><div id="result"></div></section>`
+  $('#investigate').onclick=e=>busy(e.target, async()=>{
+    const result=$('#result')
+    result.innerHTML='<p>Checking policy, claim history, estimate and flags…</p>'
+    let answer
+    try {
+      answer=await api('copilot',{claim_id:c.claim_id,version:c.version})
+    } catch(error) {
+      result.innerHTML='<p>Review unavailable. Refresh the claim and retry.</p>'
+      throw error
+    }
+    result.innerHTML=`<hr><small>${esc(answer.source)}</small><p><b>${esc(answer.recommendation)}</b></p>
+      ${answer.reasons.map(r=>`<p>${esc(r)}</p>`).join('')}
+      <details><summary>Tool calls (${Object.keys(answer.tools).length})</summary>
+      ${Object.entries(answer.tools).map(([name,data])=>`<h4>${esc(name)}()</h4><pre>${esc(JSON.stringify(data,null,2))}</pre>`).join('')}</details>
+      <label>Customer draft<textarea id="draft" maxlength="1500">${esc(answer.draft)}</textarea></label>
+      <div class="row"><button id="use" class="soft">Use draft</button><button id="discard" class="plain">Discard</button></div>`
+    box.querySelector('#discard').onclick=()=>{result.innerHTML='';toast('Draft discarded')}
+    box.querySelector('#use').onclick=()=>{
+      if($('#note').value&&!confirm('Replace your current note with this draft?')) return
+      $('#action').value='MESSAGE'
+      $('#action').dispatchEvent(new Event('change'))
+      $('#note').value=box.querySelector('#draft').value
+      $('#note').focus()
+      toast('Draft ready for your review. Nothing sent yet.')
+    }
+  })
+}

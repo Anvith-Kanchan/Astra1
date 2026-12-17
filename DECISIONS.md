@@ -6,3 +6,5 @@
 - 23:34 — Keep depreciation in paise and round once to prevent small line items accumulating rounding errors.
 - 23:35 — Serialize writes with BEGIN IMMEDIATE so simultaneous filings see prior approvals and every audit entry commits with its change.
 - 23:37 — Keep the supplied status on seeded files. CL-0115 is in manual review even though recalculation suggests R7. Show both to staff.
+- 23:40 — Preview the renewal discount and estimated payout before filing so the customer can avoid a poor trade.
+- 23:45 — Give the reviewer assistant four read-only tools and constrain the model to evidence-backed options. A human chooses whether to share the draft.

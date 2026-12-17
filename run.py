@@ -8,6 +8,7 @@ import traceback
 from urllib.parse import urlsplit
 
 import desk
+import copilot
 
 HOSTS = ("127.0.0.1", "localhost")
 CUSTOMER, OPS, API = 3000, 3001, 8000
@@ -19,6 +20,16 @@ def dispatch(method, path, body, token, origin):
     if route in ("GET /api/queue", "POST /api/review", "POST /api/admin/run-sla",
                  "POST /api/admin/reset", "POST /api/claims", "POST /api/copilot"):
         desk.require(origin != CUSTOMER, "Staff endpoint.", 403)
+    if route == "POST /api/copilot":
+        with desk.transaction(False) as db:
+            c = desk.current(db, body)
+            desk.require(c["status"] in desk.rules.REVIEW, "Only open review files are eligible.")
+            history = [x for x in desk.records(db, "claims")
+                       if x["policy_no"] == c["policy_no"] and x["claim_id"] != c["claim_id"]]
+            snapshot = copilot.Tools(c, desk.POLICIES[c["policy_no"]], desk.GARAGES.get(c["garage_id"]),
+                                     history, desk.records(db, "events", c["claim_id"]))
+        # Release the read transaction before any network call.
+        return copilot.investigate(snapshot)
     with desk.transaction(method == "POST") as db:
         if route == "POST /api/admin/reset":
             return desk.reset(db)
