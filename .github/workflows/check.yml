@@ -1,0 +1,32 @@
+name: ClaimDesk checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit and integration tests
+        run: |
+          python -m unittest discover -s tests -v
+          for f in web/*.js web/*/*.js; do node --input-type=module --check < "$f"; done
+      - name: Install browser test dependency
+        run: |
+          python -m pip install playwright==1.52.0
+          python -m playwright install --with-deps chromium
+      - name: Check practice cases and browser handoff
+        run: |
+          python run.py &
+          app=$!
+          trap 'kill "$app"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/ >/dev/null
+          python check_practice.py http://127.0.0.1:8000 | tee /tmp/results
+          grep -q 'PRACTICE: 7/7' /tmp/results
+          python tests/browser_flow.py

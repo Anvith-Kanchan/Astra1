@@ -1,0 +1,42 @@
+from playwright.sync_api import sync_playwright
+import urllib.request,json
+def post(path,data={}):
+    return json.load(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/'+path,data=json.dumps(data).encode(),headers={'Content-Type':'application/json'})))
+post('admin/reset')
+with sync_playwright() as pw:
+ b=pw.chromium.launch(headless=True)
+ def new(port,w=1360):
+    page=b.new_page(viewport={'width':w,'height':860})
+    page.set_default_timeout(8000)
+    page.on('pageerror',lambda e: print('PAGE ERROR', e))
+    page.on('console',lambda msg: print(msg.text) if msg.type=='error' else None)
+    page.goto('http://127.0.0.1:'+str(port))
+    return page
+ def snap(page,name):
+    page.wait_for_timeout(220)
+    assert page.evaluate("document.body.scrollWidth<=innerWidth")
+ c=new(3000);snap(c,'login')
+ o=new(3001);snap(o,'ops')
+ c.set_viewport_size({'width':390,'height':844});snap(c,'mobile')
+ c.click('#demo');c.click('button.wide');c.wait_for_selector('#new');snap(c,'home')
+ c.click('#new');c.fill('textarea','Door dent after parking');c.click('#claim .actions button:last-child')
+ c.check('[value="RC"]');c.click('#add')
+ c.fill('[aria-label=Item]','Door'); c.fill('input[type=number]','30000')
+ c.click('#claim .actions button:last-child');c.get_by_text('File claim',exact=True).click()
+ c.wait_for_selector('#reload');snap(c,'detail')
+ o.click('#refresh');o.get_by_text('CL-0117',exact=True).click()
+ o.wait_for_selector('#note');snap(o,'review')
+ o.fill('#note','private test');o.click('form button');o.get_by_text('Internal note saved').wait_for()
+ c.click('#reload');c.wait_for_timeout(400);c.locator('[name=doc]').first.wait_for()
+ for el in c.locator('[name=doc]').all(): el.check()
+ c.click('form button'); c.get_by_text('Claim updated').wait_for()
+ assert 'private test' not in c.inner_text('body')
+ o.click('#back');o.get_by_text('CL-0117',exact=True).click()
+ o.select_option('#action','SETTLED');o.fill('#note','Payment complete')
+ o.on('dialog',lambda dialog:dialog.accept())
+ o.click('form button');o.get_by_text('Claim updated').wait_for()
+ c.click('#reload');c.get_by_text('Payment complete',exact=True).wait_for()
+ assert 'private test' not in c.inner_text('body')
+ print('Customer -> ops -> docs -> settlement -> customer OK')
+ o.set_viewport_size({'width':375,'height':850});o.click('#back');snap(o,'opsmobile')
+ b.close()
