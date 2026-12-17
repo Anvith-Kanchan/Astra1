@@ -114,7 +114,7 @@ def schedule(stop):
     while not stop.wait(3600):
         try:
             with desk.transaction() as db:
-                desk.sla(db, desk.stamp())
+                desk.sla(db, desk.stamp(db))
         except Exception:
             traceback.print_exc()
 

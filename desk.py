@@ -1,12 +1,13 @@
 """Atomic claim workflows. SQLite owns mutable state, including the outbox."""
 from contextlib import contextmanager, closing
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import sqlite3
+import time
 
 import rules
 
@@ -34,9 +35,12 @@ def require(test, message, code=400):
         raise Problem(message, code)
 
 
-def stamp():
-    # Run the exercise clock on the scenario day in IST.
-    return TODAY + (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).strftime("T%H:%M:%S")
+def stamp(db):
+    # Simulated IST advances with elapsed time, including after a restart.
+    start = db.execute("SELECT started FROM clock").fetchone()[0]
+    elapsed = max(0, time.time() - start)
+    now = datetime.fromisoformat(TODAY + "T18:00:00") + timedelta(seconds=elapsed)
+    return now.isoformat(timespec="seconds")
 
 
 @contextmanager
@@ -52,6 +56,8 @@ def init():
         db.execute("CREATE TABLE IF NOT EXISTS events(id TEXT, body TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS outbox(id TEXT, body TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, policy TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS clock(started REAL)")
+        db.execute("INSERT INTO clock SELECT ? WHERE NOT EXISTS (SELECT 1 FROM clock)", (time.time(),))
         if not db.execute("SELECT 1 FROM claims LIMIT 1").fetchone():
             reset(db)
 
@@ -96,6 +102,7 @@ def calculate(db, c):
 
 
 def reset(db):
+    db.execute("UPDATE clock SET started=?", (time.time(),))
     for table in ("events", "outbox", "claims", "sessions"):
         db.execute(f"DELETE FROM {table}")
     seeds = load("seed_claims", "claims")
@@ -112,13 +119,13 @@ def parse_time(value):
     return datetime.fromisoformat(value)
 
 
-def clean(body, policy=None):
+def clean(db, body, policy=None):
     p = body["policy_no"]
     require(p in POLICIES and (not policy or p == policy), "Check the policy number.")
     kind = body["claim_type"]
     require(kind in rules.DOCS, "Choose a claim type.")
     incident = date.fromisoformat(body["incident_date"])
-    at = stamp() if policy else body["reported_at"]
+    at = stamp(db) if policy else body["reported_at"]
     require(incident <= parse_time(at).date(), "The incident cannot be after the report.")
     garage = body.get("garage_id")
     require(garage in GARAGES or (kind == "theft" and not garage), "Choose a listed garage.")
@@ -150,7 +157,7 @@ def clean(body, policy=None):
 
 
 def file_claim(db, body, policy=None, preview=False):
-    c = clean(body, policy)
+    c = clean(db, body, policy)
     result = calculate(db, c)
     if preview:
         return customer_view({**c, **result})
@@ -247,7 +254,7 @@ def dashboard(db, policy=None):
             c["policy"] = POLICIES[c["policy_no"]]
             c["options"] = options(c)
         items.append(c)
-    return dict(now=stamp(), garages=GARAGES, required=rules.DOCS, policy=POLICIES.get(policy),
+    return dict(now=stamp(db), garages=GARAGES, required=rules.DOCS, policy=POLICIES.get(policy),
                 claims=sorted(items, key=lambda c: c["reported_at"], reverse=True))
 
 
@@ -260,7 +267,7 @@ def current(db, body):
 def respond(db, body, policy):
     c = current(db, body)
     require(c["policy_no"] == policy, "Claim not found.", 404)
-    at = stamp()
+    at = stamp(db)
     if c["status"] == "CUSTOMER_CONFIRMATION_PENDING":
         require(body["choice"] in ("continue", "withdraw"), "Choose how to proceed.")
         status = "MANUAL_REVIEW" if body["choice"] == "continue" else "WITHDRAWN"
@@ -274,7 +281,7 @@ def respond(db, body, policy):
         c["documents_submitted"].extend(added)
         if "REPAIR_ESTIMATE" in added and not c["estimate"]:
             c["estimate"] = body["estimate"]
-            clean(c, policy)
+            clean(db, c, policy)
         result = calculate(db, c)
         status = result.pop("status")
         c.update(result, triaged_as=status)
@@ -303,7 +310,7 @@ def options(c):
 
 def review(db, body):
     c = current(db, body)
-    at = stamp()
+    at = stamp(db)
     note = body.get("note", "").strip()
     target = body.get("status") or c["status"]
     changed = target != c["status"]

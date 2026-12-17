@@ -66,18 +66,18 @@ function home() {
   page='home'
   const p=state.policy
   main.innerHTML=`<div class="wrap"><section class="hero"><div><span class="eyebrow">${p.policy_no} &nbsp; / &nbsp; ${p.vehicle.reg_no}</span>
-    <h1>Hi, ${esc(p.holder_first_name)}</h1><p>${esc(p.vehicle.make_model)} · Covered until ${date(p.end_date)}</p>
+    <h1>Hi, ${esc(p.holder_first_name)}</h1><p>${esc(p.vehicle.make_model)} · ${state.now.slice(0,10)>p.end_date?"Expired":"Covered until"} ${date(p.end_date)}</p>
     <button id="new">＋ &nbsp; File a claim</button></div><img src="/drive.svg" alt=""></section>
     <div class="row heading"><h2>My claims</h2><button class="plain" id="refresh">↻ Refresh</button></div>
     <section class="panel list">${state.claims.map(c=>`<button class="claim" data-id="${esc(c.claim_id)}">
       <span><strong>${label(c.claim_type)} claim</strong><small>${esc(c.claim_id)} · ${date(c.incident_date)}</small></span>
       ${badge(c.status)}<b>›</b></button>`).join('')||'<p>Nothing filed yet. Start a claim above when you need to.</p>'}</section>
-    <footer>Demo date · 12 Dec 2026</footer></div>`
+    <footer>Demo date · ${date(state.now)}</footer></div>`
   $('#refresh').onclick=e=>busy(e.target,()=>load())
   document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{selected=b.dataset.id;detail()})
   $('#new').onclick=()=>{
     const nearby=Object.values(state.garages).find(g=>g.city===p.city)
-    draft={policy_no:p.policy_no,claim_type:'accident',incident_date:'2026-12-12',description:'',
+    draft={policy_no:p.policy_no,claim_type:'accident',incident_date:state.now.slice(0,10),description:'',
       declarations:{cause:'collision'},documents_submitted:[],garage_id:nearby?.garage_id||'',estimate:[]}
     wizard(1)
   }
@@ -108,7 +108,7 @@ function incident() {
   const d=draft.declarations
   return `<h2>What happened?</h2><p>Tell us about the incident involving your ${esc(state.policy.vehicle.make_model)}.</p>
     <div class="grid"><label>Claim type<select name="kind">${choices(types,draft.claim_type)}</select></label>
-    <label>Incident date<input type="date" name="day" required max="2026-12-12" value="${draft.incident_date}"></label></div>
+    <label>Incident date<input type="date" name="day" required max="${state.now.slice(0,10)}" value="${draft.incident_date}"></label></div>
     <label>Description<textarea name="story" placeholder="Where were you and what was damaged?" maxlength="2000" required>${esc(draft.description)}</textarea></label>
     <label>Cause<select name="cause">${choices(['collision','theft','flood','broken_glass','fire','mechanical_breakdown','electrical_breakdown','wear_and_tear','other'],d.cause)}</select></label>
     <h3>Do any of these apply?</h3><p>Leave unchecked if none apply.</p>

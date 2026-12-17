@@ -3,6 +3,8 @@ from datetime import date, datetime
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
 
 import desk
 import rules
@@ -19,6 +21,28 @@ class Workflows(unittest.TestCase):
         self.addCleanup(setattr, desk, "DB", previous)
         desk.DB = Path(temp.name) / "tests.sqlite"
         desk.init()
+
+    @patch("desk.time.time")
+    def test_scenario_clock_survives_midnight_and_restart(self, clock):
+        clock.return_value = 100
+        with desk.transaction() as db:
+            desk.reset(db)
+            c = dict(CASES[0], documents_submitted=[], incident_date="2026-12-12")
+            cid = desk.file_claim(db, c, "MP-1006")["claim_id"]
+        clock.return_value += 72 * 3600
+        desk.init()
+        with desk.transaction() as db:
+            self.assertEqual(desk.stamp(db), "2026-12-15T18:00:00")
+            self.assertIn(dict(claim_id=cid, action="REMINDER_SENT"),
+                          desk.sla(db, desk.stamp(db))["actions"])
+
+    def test_concurrent_duplicate_window(self):
+        def file_one(index):
+            with desk.transaction() as db:
+                return desk.file_claim(db, dict(CASES[0], claim_id=f"CON-{index}"))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(file_one, range(2)))
+        self.assertCountEqual([x["status"] for x in results], ["FAST_TRACK_APPROVED", "MANUAL_REVIEW"])
 
     def test_practice_exact(self):
         for claim, expected in zip(CASES, desk.load("practice_expected", "expected"), strict=True):
