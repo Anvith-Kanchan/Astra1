@@ -4,7 +4,7 @@ def post(path,data={}):
     return json.load(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/api/'+path,data=json.dumps(data).encode(),headers={'Content-Type':'application/json'})))
 post('admin/reset')
 with sync_playwright() as pw:
- b=pw.chromium.launch(headless=True)
+ b=pw.chromium.launch(channel="chrome", headless=True)
  def new(port,w=1360):
     page=b.new_page(viewport={'width':w,'height':860})
     page.set_default_timeout(8000)
